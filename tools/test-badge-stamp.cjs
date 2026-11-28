@@ -28,7 +28,7 @@ let browser;
   await page.locator('#save').click();await page.waitForFunction(()=>document.querySelector('#save-status').textContent==='Сохранено');assert.equal(service.config().style.stampEnabled,false);
   for(const width of [320,390,768,1280]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.screenshot({path:path.join(out,'editor-'+width+'.png'),fullPage:true});}
   const overlay=await browser.newPage();await overlay.goto(service.info().url);await overlay.waitForFunction(()=>!!window.BadgeView);
-  await overlay.evaluate(()=>{window.probe=new BadgeView(document.querySelector('.badge-stage'));window.contentGeometry=()=>[...document.querySelectorAll('.shoutout-badge,.badge-avatar,.badge-copy,.badge-name,.badge-description')].map(e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return {x:r.x,y:r.y,width:r.width,height:r.height,fontSize:s.fontSize};});});
+  await overlay.evaluate(()=>{const stage=document.createElement('div');stage.className='badge-stage';stage.style='width:100vw;height:100vh';document.body.replaceChildren(stage);window.probe=new BadgeView(stage);window.contentGeometry=()=>[...document.querySelectorAll('.shoutout-badge,.badge-avatar,.badge-copy,.badge-name,.badge-description')].map(e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return {x:r.x,y:r.y,width:r.width,height:r.height,fontSize:s.fontSize};});});
   let cases=0;
   for(const [width,height] of [[560,560],[280,280],[720,240]]){
     await overlay.setViewportSize({width,height});

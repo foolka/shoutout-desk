@@ -1,5 +1,19 @@
 # Shoutout Desk
 
+Clips use a native video player without Twitch controls, with sound, the existing frame and neon name. Chat confirms actual playback once the owning OBS source starts playing, including manual tests. Preview windows do not post notices. Public playback metadata is requested anonymously; no broadcaster OAuth token or cookies are passed to the media service. Unavailable/restricted clips fail without bypassing access controls. This public playback endpoint may change independently of the official Helix API.
+
+Popularity means total view count. `!srs nickname` keeps the random top-ten selection from clips created in the last 60 days, with an all-time fallback only when empty. `!srs @nickname -all` selects randomly from all available clips; `-top3` selects exactly the third most-viewed clip of all time; `-top1-30` selects the most-viewed clip created in the last 30 days. Exact ranks never fall back to another rank or time period. Mentions, bare logins and custom command names work. Large catalogs are paginated by date and cached for two minutes; exceeding the safety budget (100,000 clips, 512 pages or three minutes) reports an error rather than silently using a partial list. Ranks 1–10,000 and periods 1–36,500 days are supported. Streamer.bot users must re-run bridge setup for modifiers and playback notices.
+
+## Separate badge and clip sources
+
+`!srs -stop` skips the active clip immediately, without a nickname or command cooldown. Only the broadcaster and allowed users can stop playback. Badges and later queued clips remain intact. `!srs @nickname [Full clip title]` searches the all-time catalog for a complete title match, ignoring case and repeated whitespace; duplicate titles use the most-viewed match. No match produces a chat notice, never a random substitute.
+
+Random selections avoid the last five played/queued clips; a smaller pool reuses the least recent option. Played history is kept per signed-in channel across restarts. Exact title and `-topN` requests deliberately bypass random-repeat protection. A small white title label straddles the bottom-left edge of the clip. The in-app command reference includes both new forms.
+
+The badge editor provides two OBS URLs. The existing URL is badge-only, default **560 x 560**. The new clip URL is video-only, default **1280 x 720**. If the old source was changed to Full HD, set it back to 560 x 560. Position and scale each source in OBS; badge styling and the clip's corner radius, frame width and color remain in the app.
+
+Clip tests and `!srs nickname` play only the clip, automatically with sound. Badge tests remain badge-only. Raids still show badges; automatic raid clips are optional and off by default. Both stable URLs have independent queues, heartbeats and build reloads. Enabled OBS protection checks each source separately over the existing WebSocket connection. Deleted sources cannot be recreated by recovery.
+
 **0.8.0: Custom HTML/CSS badges.** Select the seventh badge design, use the variable list and live preview, or copy the AI brief with your design requirements. Templates can be shared by all streamers or saved individually. All six presets and existing data remain intact. [Template contract](docs/custom-badges.md).
 
 **0.7.1:** Launch Desk OBS can choose the normal window or system tray. `--start-window` overrides the saved tray preference for this launch; `--start-tray` stays hidden even for a repeated launch. Neither argument changes your saved preferences.

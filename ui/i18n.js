@@ -1,5 +1,6 @@
 (() => {
   const rows = [
+    ['Подтверждён Twitch','Confirmed by Twitch','Підтверджено Twitch'],
     ['Нужно повторно войти в Twitch','Twitch sign-in required','Потрібно знову ввійти у Twitch'],
     ['Проверяем сохранённый вход','Checking saved sign-in','Перевіряємо збережений вхід'],
     ['Нет соединения с Twitch. Повторяем автоматически; вход сохранён.','Twitch is unreachable. Retrying automatically; sign-in is saved.','Немає зв’язку з Twitch. Повторюємо автоматично; вхід збережено.'],
@@ -55,11 +56,17 @@
     ['Источник обновлён; ожидание подключения','Source refreshed; waiting for connection','Джерело оновлено; очікування підключення'],
     ['Источник с текущим URL не найден в OBS','No OBS source uses the current URL','Джерело з поточним URL не знайдено в OBS'],
     ['Источник неактивен в текущей сцене','Source is inactive in the current scene','Джерело неактивне в поточній сцені'],
-    ['Ссылка источника бейджиков · 560 × 560','Badge source URL · 560 × 560','Посилання джерела бейджів · 560 × 560'],
+    ['Бейджики · по умолчанию 560 × 560','Badges · default 560 × 560','Бейджі · за замовчуванням 560 × 560'],
+    ['Клипы · по умолчанию 1280 × 720','Clips · default 1280 × 720','Кліпи · за замовчуванням 1280 × 720'],
+    ['Источник клипов подключён','Clip source connected','Джерело кліпів підключено'],
+    ['Источник клипов не подключён','Clip source disconnected','Джерело кліпів не підключено'],
+    ['В OBS старая страница источника клипов','Clip source page is outdated','Сторінка джерела кліпів застаріла'],
+    ['Ссылка источника клипов','Clip source URL','Посилання джерела кліпів'],
+    ['Скопировать ссылку клипов','Copy clip URL','Скопіювати посилання кліпів'],
     ['Ссылка источника бейджиков','Badge source URL','Посилання джерела бейджів'],
     ['Скопировать ссылку','Copy URL','Скопіювати посилання'],['Ссылка скопирована','URL copied','Посилання скопійовано'],
     ['Ручное подключение','Manual connection','Ручне підключення'],['Порт OBS','OBS port','Порт OBS'],['Пароль OBS','OBS password','Пароль OBS'],['Подключить OBS','Connect OBS','Підключити OBS'],
-    ['Если активный источник бейджиков не отвечает 20 секунд, обновляется только он. Сцены и эфир не меняются. Не чаще раза в минуту, до трёх попыток за пять минут.','Refreshes only the active badge source after 20 seconds without a response. No scene or stream changes. At most once a minute and three times in five minutes.','Оновлює лише активне джерело бейджів після 20 секунд без відповіді. Сцени й ефір не змінюються. Не частіше разу на хвилину, до трьох спроб за п’ять хвилин.']
+    ['Для каждого источника: обновление после 20 секунд без ответа, не чаще раза в минуту и до трёх попыток за пять минут. Сцены и эфир не меняются.','For each source: refresh after 20 seconds without a response, at most once a minute and three times in five minutes. Scenes and streaming stay unchanged.','Для кожного джерела: оновлення після 20 секунд без відповіді, не частіше разу на хвилину й до трьох спроб за п’ять хвилин. Сцени й ефір не змінюються.']
   );
   const map=new Map(rows.map(row=>[row[0],row]));let language='ru-RU';
   const originals=new WeakMap(),attributes=new WeakMap();

@@ -10,7 +10,7 @@ let browser;
 (async()=>{
   await service.start();browser=await chromium.launch({channel:'chrome',headless:true});
   const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(service.info().url);await page.evaluate(()=>window.probe=new BadgeView(document.querySelector('.badge-stage')));
+  await page.goto(service.info().url);await page.evaluate(()=>{const stage=document.createElement('div');stage.className='badge-stage';stage.style='width:100vw;height:100vh';document.body.replaceChildren(stage);window.probe=new BadgeView(stage);});
   let cases=0;
   for(const [width,height] of [[560,560],[280,280],[720,240]]){
     await page.setViewportSize({width,height});

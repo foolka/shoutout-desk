@@ -3,7 +3,8 @@ const allowed=new Set(['state','add','remove','prefs','minimize','maximize','tra
 allowed.add('open-update');
 allowed.add('send-logs');allowed.add('copy-report');
 allowed.add('badges');allowed.add('badge-test');
-allowed.add('obs-connect');allowed.add('obs-auto');allowed.add('badge-copy-url');
+allowed.add('clip-test');
+allowed.add('obs-connect');allowed.add('obs-auto');allowed.add('badge-copy-url');allowed.add('clip-copy-url');
 contextBridge.exposeInMainWorld('desk',{
   taskbarStatus:()=>ipcRenderer.invoke('desk:taskbarStatus'),
   taskbarPin:()=>ipcRenderer.invoke('desk:taskbarPin'),

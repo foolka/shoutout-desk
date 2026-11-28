@@ -169,3 +169,21 @@ test('brief recovery cannot bypass refresh rate limits; disabling closes the con
   f.setEnabled(false);await f.recovery.tick();assert.equal(f.recovery.socket,null);
   assert.equal(f.recovery.view().status,'Защита выключена');
 });
+
+test('two sources have independent health, grace and retry budgets on one OBS connection',async()=>{
+	const f=fixture();let badgeHealthy=1,clipHealthy=0;
+	f.recovery.overlay.sources=()=>[
+		{url:()=> 'https://unused.test/badge',view:()=>({obsClients:badgeHealthy}),playing:()=>false},
+		{url:f.recovery.overlay.url,view:()=>({obsClients:clipHealthy}),playing:()=>false}
+	];
+	await f.recovery.tick();f.advance(21000);await f.recovery.tick();
+	assert.equal(f.requests.filter(r=>r.type==='PressInputPropertiesButton').length,1);
+	assert.equal(f.recovery.sourceStates.get('https://unused.test/badge').attempts.length,0);
+	clipHealthy=1;await f.recovery.tick();clipHealthy=0;await f.recovery.tick();f.advance(21000);await f.recovery.tick();
+	assert.equal(f.requests.filter(r=>r.type==='PressInputPropertiesButton').length,1);
+	badgeHealthy=0;await f.recovery.tick();
+	assert.equal(f.recovery.sourceStates.get('https://unused.test/badge').missingSince>0,true);
+	f.advance(39000);await f.recovery.tick();
+	assert.equal(f.requests.filter(r=>r.type==='PressInputPropertiesButton').length,2);
+	f.recovery.close();
+});

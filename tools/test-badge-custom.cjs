@@ -22,7 +22,7 @@ let browser;
 	const preview=page.frameLocator('#custom-preview iframe');
 	await preview.locator('.badge__name').filter({hasText:'FermionaPlay'}).waitFor();
 	await preview.locator('.badge__avatar').evaluate(image=>image.decode());
-	assert.equal(await page.locator('#custom-variables li').count(),7);
+	assert.equal(await page.locator('#custom-variables li').count(),9);
 	assert.equal(await page.locator('#custom-preview iframe').getAttribute('sandbox'),'');
 	for(const width of [1440,1024,850,760,541,540,375,320]){
 		await page.setViewportSize({width,height:1080});

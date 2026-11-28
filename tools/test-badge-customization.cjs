@@ -25,7 +25,7 @@ let browser;
   assert.equal(saved.width,360);assert.equal(saved.stampOffsetX,-30);assert.equal(saved.backgroundOpacity,0);
   assert.equal(saved.shadowOpacity,0);assert.equal(saved.showHandle,false);assert.equal(saved.headerText,'НАШ ГОСТЬ');
   const overlay=await context.newPage();await overlay.goto(service.info().url);
-  await overlay.evaluate(()=>window.probe=new BadgeView(document.querySelector('.badge-stage')));
+  await overlay.evaluate(()=>{const stage=document.createElement('div');stage.className='badge-stage';stage.style='width:100vw;height:100vh';document.body.replaceChildren(stage);window.probe=new BadgeView(stage);});
   for(const design of DESIGNS.filter(d=>d.id!=='custom')){
     const actual=await overlay.evaluate(data=>{
       window.probe.render(data);

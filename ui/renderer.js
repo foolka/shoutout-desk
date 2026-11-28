@@ -11,6 +11,9 @@ function renderObs(){
   $('badge-source-health').textContent=source.error|| (source.obsClients>0?'Источник OBS подключён':source.outdated?'В OBS старая страница источника':'Источник OBS не подключён');
   $('badge-source-url').value=source.url||'';
   $('badge-copy-url').disabled=!source.url;
+  $('clip-source-url').value=source.clips?.url||'';
+  $('clip-copy-url').disabled=!source.clips?.url;
+  $('clip-source-health').textContent=source.clips?.error||(source.clips?.obsClients>0?'Источник клипов подключён':source.clips?.outdated?'В OBS старая страница источника клипов':'Источник клипов не подключён');
 }
 async function configureObs(local){
   if(obsBusy)return;obsBusy=true;$('obs-local').disabled=true;$('obs-connect').disabled=true;
@@ -21,6 +24,7 @@ $('obs-local').onclick=()=>void configureObs(true);
 $('obs-connect').onclick=()=>void configureObs(false);
 $('obs-auto').onchange=async()=>{try{render(await cmd('obs-auto',$('obs-auto').checked));}catch{renderObs();}};
 $('badge-copy-url').onclick=()=>void cmd('badge-copy-url').then(()=>toast('Ссылка скопирована')).catch(()=>{});
+$('clip-copy-url').onclick=()=>void cmd('clip-copy-url').then(()=>toast('Ссылка скопирована')).catch(()=>{});
 $('send-logs').onclick=async()=>{
   if(diagnosticBusy||!state)return;
   diagnosticBusy=true;$('send-logs').disabled=true;$('diagnostic-period').disabled=true;
@@ -33,7 +37,7 @@ $('send-logs').onclick=async()=>{
   finally{diagnosticBusy=false;$('send-logs').disabled=false;$('diagnostic-period').disabled=false;}
 };
 $('copy-report').onclick=()=>void cmd('copy-report').then(()=>toast(state.diagnosticText.copied)).catch(()=>{});
-const labels={sent:'Отправлен',failed:'Ошибка',uncertain:'Нет подтверждения',cancelled:'Пропущен',queued:'В очереди',sending:'Отправляется'};
+const labels={sent:'Отправлен',twitchConfirmed:'Подтверждён Twitch',failed:'Ошибка',uncertain:'Нет подтверждения',cancelled:'Пропущен',queued:'В очереди',sending:'Отправляется'};
 const icons=()=>lucide.createIcons();
 const stamp=value=>value==null?'Ещё не отмечали':new Date(value).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
 const remaining=value=>{const mins=Math.ceil(Math.max(0,value-Date.now())/60000);return mins>=60?`${Math.floor(mins/60)} ч ${mins%60} мин`:`${mins} мин`;};
@@ -63,7 +67,8 @@ function renderPeople(){
     const del=node('button',null,'chip-delete');del.title=`Удалить ${person.login}`;del.setAttribute('aria-label',del.title);del.append(icon('x'));del.onclick=()=>void cmd('remove',person.login).catch(()=>{});
     const badge=node('button',null,'chip-delete');badge.title=`Бейджик ${person.login}`;badge.setAttribute('aria-label',badge.title);badge.append(icon('contact-round'));badge.onclick=()=>void cmd('badges',person.login).catch(()=>{});
     const test=node('button',null,'chip-delete');test.title=`Тест бейджика ${person.login}`;test.setAttribute('aria-label',test.title);test.append(icon('play'));test.onclick=async()=>{test.disabled=true;try{await cmd('badge-test',person.login);toast('Тестовая плашка отправлена в OBS');}catch{}finally{test.disabled=false;}};
-    chip.append(main,badge,test,del);$('people-list').append(chip);
+    const clipTest=node('button',null,'chip-delete');clipTest.title=`Тест клипа ${person.login}`;clipTest.setAttribute('aria-label',clipTest.title);clipTest.append(icon('clapperboard'));clipTest.onclick=async()=>{clipTest.disabled=true;try{const result=await cmd('clip-test',person.login);toast(result?.notice||'Показ отправлен в OBS');}catch{}finally{clipTest.disabled=false;}};
+    chip.append(main,badge,test,clipTest,del);$('people-list').append(chip);
   }
   $('people-empty').hidden=people.length>0;$('people-empty').querySelector('h2').textContent=state.people.length?'Ничего не найдено':'Список пуст';
   $('people-count').textContent=String(state.people.length);$('nav-count').textContent=String(state.people.length);
@@ -78,7 +83,7 @@ function renderPeople(){
 }
 function renderHistory(){
   if(!state)return;const search=$('history-search').value.trim().toLowerCase(),filter=$('history-status').value;
-  const rows=state.history.filter(r=>r.login.includes(search)&&(!filter||r.status===filter));
+  const rows=state.history.filter(r=>r.login.includes(search)&&(!filter||r.status===filter||(filter==='sent'&&r.status==='twitchConfirmed')));
   const active=new Set(state.people.map(person=>person.login.toLowerCase()));
   $('history-rows').replaceChildren();
   for(const row of rows){
@@ -106,6 +111,7 @@ function renderHistory(){
   icons();
 }
 function render(next){
+  document.querySelector('.channel-notice').style.display=next.shared?'none':'';
   for(const element of document.querySelectorAll('[data-diagnostic]'))element.textContent=next.diagnosticText[element.dataset.diagnostic];
   $('copy-report').title=next.diagnosticText.copy;$('copy-report').setAttribute('aria-label',next.diagnosticText.copy);
   state=next;$('enabled').checked=state.prefs.enabled;$('enabled-label').textContent=state.prefs.enabled?'Включены':'На паузе';
@@ -158,7 +164,7 @@ async function wizardAction(action){
   finally{wizardBusy=false;renderWizard();}
 }
 function openWizard(){
-  $('client-id').value=state.direct.clientId;wizardStep=state.direct.user&&state.direct.status==='ready'?2:state.direct.clientId?1:0;
+  $('client-id').value=state.direct.clientId;wizardStep=state.direct.user&&state.direct.status==='ready'&&state.direct.chatReplies?2:state.direct.clientId?1:0;
   $('wizard-error').hidden=true;$('direct-wizard').showModal();renderWizard();
 }
 function closeWizard(){if(wizardBusy)return;$('direct-wizard').close();void cmd('direct-cancel').catch(()=>{});}

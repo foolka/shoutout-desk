@@ -119,6 +119,7 @@ class ObsRecovery {
     this.missingSince = null;
     this.attempts = [];
     this.lastRecovery = 0;
+    this.sourceStates = new Map();
   }
   view() {
     return {
@@ -187,6 +188,7 @@ class ObsRecovery {
     if (this.busy || this.closed || this.configuring) return;
     if (!this.config || !this.store.meta("obsAutoRecover", false)) {
       this.socket?.close();this.socket=null;this.missingSince=null;
+      for(const state of this.sourceStates.values())state.missingSince=null;
       return;
     }
     this.busy = true;
@@ -197,23 +199,47 @@ class ObsRecovery {
         await this.socket.connect();
       }
       if (this.closed) return;
-      const health = this.overlay.view();
-      if (health.error) {this.status=health.error;this.missingSince=null;return;}
+      const sources=this.overlay.sources?.();
+      if(!sources)await this.recoverSource(this.overlay,this);
+      else {
+        const statuses=[];
+        for(const source of sources){
+          const key=source.url();
+          if(!this.sourceStates.has(key))this.sourceStates.set(key,{missingSince:null,attempts:[],lastRecovery:0,status:''});
+          const state=this.sourceStates.get(key);
+          await this.recoverSource(source,state);
+          statuses.push(state.status);
+        }
+        this.status=statuses.every(value=>value==='Источник OBS отвечает')?'Источник OBS отвечает':statuses.find(value=>value!=='Источник OBS отвечает')||'Ожидание источника OBS';
+        this.lastRecovery=Math.max(0,...[...this.sourceStates.values()].map(state=>state.lastRecovery));
+      }
+    } catch (e) {
+      this.status = e.message;
+      this.socket?.close();
+    } finally {
+      this.busy = false;
+      if (!this.closed) this.changed();
+    }
+  }
+  // Keep health, grace periods and retry budgets independent for each source.
+  async recoverSource(source,state){
+      const health = source.view();
+      if (health.error) {state.status=health.error;state.missingSince=null;return;}
       if (health.obsClients > 0) {
-        this.missingSince = null;
-        this.status = "Источник OBS отвечает";
+        state.missingSince = null;
+        state.status = "Источник OBS отвечает";
         return;
       }
-      this.missingSince ??= this.now();
-      this.status = "Ожидание источника OBS";
-      if (this.now() - this.missingSince < 20000 || this.engine.playing())
+      state.missingSince ??= this.now();
+      state.status = "Ожидание источника OBS";
+      if (this.now() - state.missingSince < 20000 || (source.playing ? source.playing() : this.engine.playing()))
         return;
-      this.attempts = this.attempts.filter((t) => this.now() - t < 300000);
-      if (this.attempts.length >= 3) {
-        this.status = "Источник не восстановлен: проверьте OBS";
+      state.attempts = state.attempts.filter((t) => this.now() - t < 300000);
+      if (state.attempts.length >= 3) {
+        state.status = "Источник не восстановлен: проверьте OBS";
         return;
       }
-      if (this.attempts.length && this.now() - this.attempts.at(-1) < 60000)
+      if (state.attempts.length && this.now() - state.attempts.at(-1) < 60000)
         return;
       const { inputs } = await this.socket.request("GetInputList", {
         inputKind: "browser_source",
@@ -225,44 +251,38 @@ class ObsRecovery {
           "GetInputSettings",
           { inputName: input.inputName },
         );
-        if (inputSettings.url !== this.overlay.url()) continue;
+        if (inputSettings.url !== source.url()) continue;
         matched++;
-        const state = await this.socket.request("GetSourceActive", {
+        const activity = await this.socket.request("GetSourceActive", {
           sourceName: input.inputName,
         });
-        if (!state.videoActive) continue;
+        if (!activity.videoActive) continue;
         active++;
         // Recheck ownership after the async activity query before refreshing anything.
         const current = await this.socket.request("GetInputSettings", {inputName:input.inputName});
-        if (current.inputSettings.url !== this.overlay.url()) continue;
+        if (current.inputSettings.url !== source.url()) continue;
         if (
           this.closed ||
-          this.engine.playing() ||
-          this.overlay.view().obsClients > 0 ||
+          (source.playing ? source.playing() : this.engine.playing()) ||
+          source.view().obsClients > 0 ||
           !this.store.meta("obsAutoRecover", false)
         )
           return;
-        this.attempts.push(this.now());
+        state.attempts.push(this.now());
         await this.socket.request("PressInputPropertiesButton", {
           inputName: input.inputName,
           propertyName: "refreshnocache",
         });
-        this.lastRecovery = this.now();
-        this.missingSince = this.now();
-        this.status = "Источник обновлён; ожидание подключения";
+        state.lastRecovery = this.now();
+        state.missingSince = this.now();
+        state.status = "Источник обновлён; ожидание подключения";
         this.store.log("Автовосстановление OBS: " + input.inputName);
         break;
       }
-      if (!matched) this.status = "Источник с текущим URL не найден в OBS";
-      else if (!active) this.status = "Источник неактивен в текущей сцене";
-    } catch (e) {
-      this.status = e.message;
-      this.socket?.close();
-    } finally {
-      this.busy = false;
-      if (!this.closed) this.changed();
-    }
+      if (!matched) state.status = "Источник с текущим URL не найден в OBS";
+      else if (!active) state.status = "Источник неактивен в текущей сцене";
   }
+
   close() {
     this.closed = true;
     clearInterval(this.timer);

@@ -3,10 +3,13 @@ const fs=require('node:fs'),path=require('node:path');
 const {spawn}=require('node:child_process');
 const {Store}=require('./core/store.cjs');
 const {prepareProfile,backupProfile}=require('./core/profile.cjs');
+const {sharedFile}=require('./core/shared-profile.cjs');
 const {exportBundle,importBundle,readDesktop}=require('./core/transfer.cjs');
 const {UpdateMonitor}=require('./core/update-monitor.cjs');
 const {Diagnostics,buildReport,uploadReport}=require('./core/diagnostics.cjs');
 const {Badges}=require('./core/badges/service.cjs');
+const {manageBadgeWindow}=require('./core/badge-window.cjs');
+const {Showcase}=require('./core/showcase.cjs');
 const {ObsRecovery}=require('./core/obs-control.cjs');
 const {prepareObs}=require('./core/obs-setup.cjs');
 const diagnosticCopy=require('./core/diagnostic-copy.cjs');
@@ -26,7 +29,7 @@ app.setAppUserModelId('com.fermionaplay.shoutoutdesk');
 const primaryInstance=app.requestSingleInstanceLock();
 if(!primaryInstance)app.quit();
 let win,tray,store,session,bridge,engine,auth,updates,connection=null,status='Не подключено',settingUp=false,refreshing=false,shuttingDown=false;
-let diagnostics,diagnosticBusy=false,diagnosticPending=null,lastReportId='',badges,badgeWindow,obsRecovery;
+let diagnostics,diagnosticBusy=false,diagnosticPending=null,lastReportId='',badges,badgeWindow,badgeWindowGuard,obsRecovery,dataRoot;
 const icon=path.join(__dirname,'assets','icon.ico');
 function loadPrivate(name){try{const saved=JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),name),'utf8'));return JSON.parse(safeStorage.decryptString(Buffer.from(saved.encrypted,'base64')));}catch{return null;}}
 function savePrivate(name,value){
@@ -43,26 +46,29 @@ function target(){
 }
 function snapshot(){
   const chosen=target(),prefs=store.prefs();
-  const value={version:app.getVersion(),diagnosticText:diagnosticCopy[prefs.language]||diagnosticCopy['en-US'],prefs,people:store.people(chosen.id),history:store.history(chosen.id),account:chosen.channel,
-    connected:!!engine?.ready,live:!!engine?.live,status,update:updates?.view(),configured:!!connection,botPath:connection?.exe||'',dataPath:app.getPath('userData'),
+  const value={version:app.getVersion(),diagnosticText:diagnosticCopy[prefs.language]||diagnosticCopy['en-US'],prefs,people:store.people(chosen.id),history:store.displayHistory(chosen.id),account:chosen.channel,
+    connected:!!engine?.ready,live:!!engine?.live,status:store.runtime?.status()||status,update:updates?.view(),configured:!!connection,botPath:connection?.exe||'',dataPath:dataRoot,shared:!!store.scope,
     nextGlobal:chosen.id?store.globalNext(chosen.id):0,maximized:win?.isMaximized()||false,
     badgeSource:badges?.info(),obsRecovery:obsRecovery?.view(),
     direct:{...auth.view(),clientId:bundledClient||store.meta('twitchClientId',''),bundled:!!bundledClient}};
   diagnostics?.capture(chosen.id,value);return value;
 }
 function sendState(){if(!shuttingDown&&win&&!win.isDestroyed())win.webContents.send('state',snapshot());}
-function stopConnection(){engine?.stop();bridge?.removeAllListeners();bridge?.close();engine=null;bridge=null;store?.cancelQueue('Подключение изменено');}
+function stopConnection(){badges?.showcaseController?.reset();engine?.stop();bridge?.removeAllListeners();bridge?.close();engine=null;bridge=null;store?.cancelQueue('Подключение изменено');}
 function canChange(){if(engine?.busy)throw publicError('Дождитесь завершения текущего шотаута перед сменой подключения.');}
 function connect(){
   stopConnection();const prefs=store.prefs(),chosen=target();
   if(smoke){status='Тестовый режим: сеть отключена';sendState();return;}
   if(prefs.provider==='direct'){
-    if(!auth.saved||!chosen.id){status='Войдите через Twitch';sendState();return;}
+    if(!auth.saved||!chosen.id){session?.close();session=null;store.runtime?.release();status='Войдите через Twitch';sendState();return;}
+    if(store.runtime&&!store.runtime.claim()){status=store.runtime.status();sendState();return;}
     bridge=new DirectBridge({auth,target:{id:chosen.id,login:chosen.channel},store});status='Подключение к Twitch';
   }else{
-    if(!connection){status='Настройте Streamer.bot';sendState();return;}
+    if(!connection){session?.close();session=null;store.runtime?.release();status='Настройте Streamer.bot';sendState();return;}
+    if(store.runtime&&!store.runtime.claim()){status=store.runtime.status();sendState();return;}
     bridge=new Bridge(connection);status='Подключение к Streamer.bot';
   }
+  if(!session)session=new AppSession(store);
   engine=new Engine(store,bridge,sendState,data=>badges?.confirm(data));const transport=bridge,current=engine;
   transport.on('badgeShoutout',data=>badges?.confirm(data));
   transport.on('status',text=>{status=text;sendState();});transport.on('changed',sendState);
@@ -73,9 +79,9 @@ function connect(){
   });
   transport.on('offline',reason=>{current.disconnect();status=reason||'Ожидание подключения';sendState();});
   transport.on('event',(type,data)=>{
-    if(type==='ChatMessage')current.message(data);
+    if(type==='ChatMessage'){badges?.showcaseController?.message(data);current.message(data);}
     if(type==='ShoutoutCreated')current.shoutout(data);
-    if(type==='Raid')current.raid(data);
+    if(type==='Raid'){badges?.showcaseController?.raid(data);current.raid(data);}
     const eventAccount=String(data.broadcaster?.id||data.channelId||'');
     if(data.isTest||data.isFromSharedChatGuest||(eventAccount&&eventAccount!==current.account))return;
     if(type==='StreamOffline'){current.live=false;store.cancelQueue('Канал не в эфире');sendState();}
@@ -107,9 +113,11 @@ app.whenReady().then(async()=>{
     }
     return {action};
   }});
-  store=new Store(path.join(app.getPath('userData'),'shoutouts.sqlite'));connection=loadPrivate('connection.json');
+  const common=sharedFile({isolated:portable||smoke||!!process.env.SHOUTOUT_DESK_TEST_DATA});
+  dataRoot=common?path.dirname(common):app.getPath('userData');
+  store=new Store(common||path.join(dataRoot,'shoutouts.sqlite'),Date.now,{scope:common?'desktop':''});connection=loadPrivate('connection.json');
   diagnostics=new Diagnostics(app.getPath('userData'));
-  store.setPrefs({enabled:true});session=new AppSession(store);
+  store.setPrefs({enabled:true});if(!common)session=new AppSession(store);
   updates=new UpdateMonitor(store,app.getVersion(),release=>{
     sendState();
     if(!release||!store.prefs().autoUpdates||store.meta('notifiedRelease','')===release.version||!Notification.isSupported())return;
@@ -125,9 +133,13 @@ app.whenReady().then(async()=>{
     if(smoke)return null;
     const user=await bridge?.call('profile',{login});return user?.profile||null;
   }});
+  badges.showcaseController=new Showcase({store,badges,account:()=>({id:target().id,login:target().channel}),call:(op,args)=>{if(!bridge)throw Error('Twitch не подключён.');return bridge.call(op,args);}});
   await badges.start().catch(()=>{});
   obsRecovery=new ObsRecovery({
-    overlay:{view:()=>badges.info(),url:()=>badges.info().url},engine:{playing:()=>badges.playing()},
+    overlay:{view:()=>badges.info(),url:()=>badges.info().url,sources:()=>[
+      {view:()=>badges.info(),url:()=>badges.info().url,playing:()=>badges.playing()},
+      {view:()=>badges.clipInfo(),url:()=>badges.clipInfo().url,playing:()=>badges.playing('clip')}
+    ]},engine:{playing:()=>badges.playing()},
     store:{meta:(...args)=>store.meta(...args),log:message=>{
       const history=store.meta('obsRecoveryLog',[]);
       store.setMeta('obsRecoveryLog',[...history,{at:Date.now(),message}].slice(-50));
@@ -156,6 +168,7 @@ app.whenReady().then(async()=>{
   win.setMenu(null);win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());
   win.loadFile(path.join(__dirname,'ui','index.html'));win.once('ready-to-show',()=>{if(!startInTray(process.argv,store.prefs().startInTray))win.show();});
   win.on('maximize',sendState);win.on('unmaximize',sendState);
+  win.on('close',event=>{if(badgeWindowGuard&&!shuttingDown){event.preventDefault();badgeWindowGuard.quit();}});
   tray=new Tray(nativeImage.createFromPath(icon));tray.setToolTip('Shoutout Desk');
   const updateTray=()=>tray.setContextMenu(Menu.buildFromTemplate([
     {label:'Открыть Shoutout Desk',click:showWindow},
@@ -168,13 +181,16 @@ app.whenReady().then(async()=>{
       case 'state':return snapshot();
       case 'badges':{
         const url=badges.editor(typeof arg==='string'?arg:'');
-        if(badgeWindow&&!badgeWindow.isDestroyed()){badgeWindow.focus();badgeWindow.loadURL(url);return;}
-        badgeWindow=new BrowserWindow({width:1120,height:850,minWidth:360,minHeight:520,parent:win,show:false,title:'Бейджики · Shoutout Desk',icon,webPreferences:{contextIsolation:true,nodeIntegration:false,sandbox:true}});
+        if(badgeWindow&&!badgeWindow.isDestroyed()){badgeWindow.focus();badgeWindowGuard.navigate(url);return;}
+        badgeWindow=new BrowserWindow({width:1120,height:850,minWidth:360,minHeight:520,parent:win,show:false,title:'Бейджики · Shoutout Desk',icon,webPreferences:{preload:path.join(__dirname,'badge-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+        badgeWindowGuard=manageBadgeWindow(badgeWindow,ipcMain,()=>app.quit());
         badgeWindow.setMenu(null);badgeWindow.webContents.setWindowOpenHandler(()=>({action:'deny'}));badgeWindow.webContents.on('will-navigate',event=>event.preventDefault());
-        badgeWindow.loadURL(url);badgeWindow.once('ready-to-show',()=>badgeWindow?.show());badgeWindow.on('closed',()=>{badgeWindow=null;});return;
+        badgeWindow.loadURL(url);badgeWindow.once('ready-to-show',()=>badgeWindow?.show());badgeWindow.on('closed',()=>{badgeWindow=null;badgeWindowGuard=null;});return;
       }
       case 'badge-test':return badges.test(String(arg||''));
+      case 'clip-test':return badges.showcaseController.test(String(arg||''));
       case 'badge-copy-url':if(badges.info().url)clipboard.writeText(badges.info().url);return;
+      case 'clip-copy-url':if(badges.clipInfo().url)clipboard.writeText(badges.clipInfo().url);return;
       case 'obs-connect':{
         if(smoke)throw Error('Подключение к настоящему OBS отключено в тестовом режиме');
         if(!safeStorage.isEncryptionAvailable())throw Error('Windows не предоставила защищённое хранилище.');
@@ -206,7 +222,7 @@ app.whenReady().then(async()=>{
       case 'maximize':win.isMaximized()?win.unmaximize():win.maximize();return;
       case 'tray':win.hide();return;
       case 'close':app.quit();return;
-      case 'folder':await shell.openPath(app.getPath('userData'));return;
+      case 'folder':await shell.openPath(dataRoot);return;
       case 'copy-report':if(lastReportId)clipboard.writeText(lastReportId);return;
       case 'send-logs':{
         const t=diagnosticCopy[store.prefs().language]||diagnosticCopy['en-US'];
@@ -244,7 +260,7 @@ app.whenReady().then(async()=>{
         if(answer.response!==1)return {cancelled:true};
         canChange();if(account!==target().id)throw Error('Канал изменился. Повторите импорт.');
         store.setPrefs({enabled:false});store.cancelQueue('Импорт данных');sendState();
-        await backupProfile(app.getPath('userData'));const imported=importBundle(store,value,account);updateTray();sendState();return imported;
+        await backupProfile(dataRoot);const imported=importBundle(store,value,account);updateTray();sendState();return imported;
       }
       case 'update':{
         if(smoke)throw Error('Сеть отключена в тестовом режиме.');
@@ -294,11 +310,11 @@ app.whenReady().then(async()=>{
     }
     sendState();return snapshot();
   });
-  connect();if(!smoke){auth.resume();updates.start();}setInterval(()=>session.touch(),HEARTBEAT_MS).unref();setInterval(()=>{if(!smoke)void engine?.tick();},1000).unref();setInterval(()=>{if(!smoke)void refreshStatus();},30000).unref();
+  connect();if(!smoke){auth.resume();updates.start();}setInterval(()=>session?.touch(),HEARTBEAT_MS).unref();setInterval(()=>{if(!smoke){if(store.runtime&&!bridge)connect();void engine?.tick();if(store.scope)sendState();}},1000).unref();setInterval(()=>{if(!smoke)void refreshStatus();},30000).unref();
 }).catch(error=>{
   if(error.code==='PROFILE_CANCELLED'){app.quit();return;}
   dialog.showErrorBox('Shoutout Desk: запуск отменён','Не удалось безопасно подготовить данные. Не удаляйте папку данных; проверьте свободное место и права доступа.\n\n'+error.message);
   app.exit(1);
 });
 app.on('window-all-closed',()=>app.quit());
-app.on('before-quit',()=>{if(shuttingDown)return;shuttingDown=true;obsRecovery?.close();badges?.close();updates?.stop();auth?.dispose();stopConnection();tray?.destroy();session?.close();store?.close();});
+app.on('before-quit',event=>{if(shuttingDown)return;if(badgeWindowGuard){event.preventDefault();badgeWindowGuard.quit();return;}shuttingDown=true;obsRecovery?.close();badges?.close();updates?.stop();auth?.dispose();stopConnection();tray?.destroy();session?.close();store?.close();});
