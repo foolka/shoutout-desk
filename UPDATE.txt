@@ -1,6 +1,11 @@
-Shoutout Desk 0.8.1
+Shoutout Desk 0.10.1
 
 UPDATE / ОНОВЛЕННЯ / ОБНОВЛЕНИЕ
+
+Клипы с нежелательными словами в названии теперь можно пропускать.
+Список находится в «Бейджики → Клипы в OBS». По умолчанию: «стрик» и «серия».
+Свои слова добавляйте по одному на строку. Пустой список отключает фильтр.
+История, стили и ссылки источников OBS остаются прежними.
 
 Exit the app before updating. Run the new installer, or extract the complete
 ZIP over the old program folder. Never replace only the EXE.
