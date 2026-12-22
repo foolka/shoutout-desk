@@ -120,6 +120,10 @@ function render(next){
   $('start-tray').checked=state.prefs.startInTray;
   $('reset-long').checked=state.prefs.resetAfterLongClose;
   $('raid-shoutouts').checked=!!state.prefs.raidShoutouts;
+  $('raid-chat').checked=!!state.prefs.raidChat;
+  $('raid-categories').checked=!!state.prefs.raidCategories;
+  $('raid-followers').disabled=!state.prefs.raidChat&&!state.prefs.raidCategories;
+  $('raid-followers').checked=!!state.prefs.raidFollowers;
   $('auto-updates').checked=state.prefs.autoUpdates!==false;
   $('update-banner').hidden=!state.update?.available;
   $('update-version').textContent=state.update?.version||'';
@@ -188,6 +192,15 @@ $('enabled').onchange=()=>void cmd('prefs',{enabled:$('enabled').checked}).catch
 $('start-tray').onchange=()=>void cmd('prefs',{startInTray:$('start-tray').checked}).catch(()=>{});
 $('reset-long').onchange=()=>void cmd('prefs',{resetAfterLongClose:$('reset-long').checked}).catch(()=>{});
 $('raid-shoutouts').onchange=()=>void cmd('prefs',{raidShoutouts:$('raid-shoutouts').checked}).catch(()=>{});
+for(const [id,key] of [['raid-chat','raidChat'],['raid-categories','raidCategories'],['raid-followers','raidFollowers']]){
+  $(id).onchange=()=>{
+    if(id==='raid-chat'&&$(id).checked)$('raid-categories').checked=false;
+    if(id==='raid-categories'&&$(id).checked)$('raid-chat').checked=false;
+    $('raid-followers').disabled=!$('raid-chat').checked&&!$('raid-categories').checked;
+    if($('raid-followers').disabled)$('raid-followers').checked=false;
+    void cmd('prefs',{[key]:$(id).checked}).catch(()=>render(state));
+  };
+}
 $('auto-updates').onchange=()=>void cmd('prefs',{autoUpdates:$('auto-updates').checked}).catch(()=>{});
 $('update-banner').onclick=()=>void cmd('open-update').catch(()=>{});
 $('language').onchange=()=>void cmd('prefs',{language:$('language').value}).catch(()=>{});

@@ -1,3 +1,4 @@
+const {sampleCategories}=require('./raid-categories.cjs');
 const CHAT_SETTLE_MS=10000;
 function chatUser(data) {
   const user=data.user || data.message?.user || {};
@@ -30,6 +31,7 @@ class Engine {
       this.apply(row,result);
     }
     this.ready=true; this.onChange();
+    void sampleCategories(this).catch(()=>{}); // History is optional, never block auto-shoutouts.
   }
   disconnect() { this.ready=false;this.live=false;this.store.cancelQueue('Соединение потеряно');this.onChange(); }
   stop(){this.stopped=true;this.ready=false;this.live=false;}
@@ -40,6 +42,7 @@ class Engine {
     if(state.account!==this.account) { this.store.cancelQueue('Аккаунт изменён'); await this.connect(); return; }
     this.live=state.live;
     if (!this.live) this.store.cancelQueue('Трансляция завершена');
+    else void sampleCategories(this).catch(()=>{});
     this.onChange();
   }
   message(data) {
@@ -49,15 +52,42 @@ class Engine {
     try { if(this.store.enqueue(this.account,user.login)) this.onChange(); } catch { /* Invalid chat usernames are ignored. */ }
   }
   raid(data){
-    if(this.stopped||!this.ready||!this.live||!this.store.prefs().raidShoutouts||data.isTest||data.meta?.isTest||data.meta?.internal||data.isFromSharedChatGuest||data.isSharedChatMessage)return;
-    const account=String(data.broadcaster?.id||'');
+    if(this.stopped||!this.ready||!this.live)return;
+    const prefs=this.store.prefs(),event=chatUser(data);
+    const chat=prefs.raidChat||prefs.raidCategories;
+    if(!prefs.enabled||(!prefs.raidShoutouts&&!chat)||event.synthetic||event.shared||(event.source&&event.source!==this.account)||(event.channel&&event.channel!==this.account))return;
     const raider=data.raider;
-    if((account&&account!==this.account)||!raider?.login||String(raider.id||'')===this.account||raider.login.toLowerCase()===this.channel.toLowerCase())return;
+    if(typeof raider?.login!=='string'||!raider.login||String(raider.id||'')===this.account||raider.login.toLowerCase()===this.channel.toLowerCase())return;
     if(data.createdAt){
       const stamp=Date.parse(data.createdAt);
       if(!Number.isFinite(stamp)||stamp<this.store.now()-60000||stamp>this.store.now()+60000)return;
     }
-    try{if(this.store.enqueue(this.account,raider.login,'raid'))this.onChange();}catch{ /* Ignore malformed raids. */ }
+    if(prefs.raidShoutouts){
+      try{if(this.store.enqueue(this.account,raider.login,'raid'))this.onChange();}catch{ /* Ignore malformed raids. */ }
+    }
+    if(chat&&/^[a-z0-9_]{1,25}$/i.test(raider.login))void this.raidNotice(raider,prefs,Date.parse(data.createdAt)||this.store.now());
+  }
+  // A chat notice belongs to the raid, never to a queued shoutout or its retries.
+  async raidNotice(raider,{raidCategories:detailed,raidFollowers:followers},raidAt){
+    const account=this.account,login=raider.login.toLowerCase(),at=this.store.now();
+    const key='shared:raid-chat:'+account+':'+login;
+    const canSend=()=>{
+      if(this.stopped||!this.ready||!this.live||this.account!==account||this.store.now()-at>60000||!this.store.canAutomate())return false;
+      const prefs=this.store.prefs();
+      return prefs.enabled&&(detailed?prefs.raidCategories:prefs.raidChat)&&prefs.raidFollowers===followers;
+    };
+    try{
+      const last=this.store.meta(key);
+      if(!canSend()||(last!==null&&at-last<120000))return;
+      this.store.setMeta(key,at);
+      const raiderId=String(raider.id||'');
+      const sample=detailed?this.store.meta('shared:raid-streams:'+account,[]).find(row=>row.user===raiderId):null;
+      const result=await this.bridge.call('raid-chat',{account,login,raiderId,canSend,detailed,followers,at:raidAt,sample});
+      if(result?.status!=='failed')return;
+    }catch{
+      // Never retry a chat POST after a lost response.
+    }
+    if(!this.stopped&&this.live&&this.account===account)this.bridge.emit?.('status','Не удалось отправить сообщение о рейде. Проверьте подключение к чату.');
   }
   shoutout(data){
     if(this.stopped||data.isTest||data.meta?.isTest||data.isFromSharedChatGuest)return;

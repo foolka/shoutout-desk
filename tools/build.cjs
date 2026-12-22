@@ -1,4 +1,15 @@
+// Packager 20 imports the old plist default even for Windows-only builds.
+const plistAdapter = require('node:url').pathToFileURL(require.resolve('./plist-compat.mjs')).href;
+const plistHook = require('node:module').registerHooks({
+	resolve(id, context, next) {
+		if (id === 'plist' && context.parentURL?.includes('/@electron/')) {
+			return { url: plistAdapter, shortCircuit: true };
+		}
+		return next(id, context);
+	}
+});
 const {packager}=require('@electron/packager');const path=require('node:path');const fs=require('node:fs');
+plistHook.deregister();
 (async()=>{ require('./build-taskbar.cjs').buildTaskbar();
   const root=path.resolve(__dirname,'..'),out=path.join(root,'release');
   const [built]=await packager({dir:root,name:'ShoutoutDesk',executableName:'ShoutoutDesk',platform:'win32',arch:'x64',

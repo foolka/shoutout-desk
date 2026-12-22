@@ -24,12 +24,43 @@ async function close(){if(!instance)return;const current=instance;instance=null;
   await page.locator('[data-view=settings]').click();assert.equal(await page.locator('[name=role]').count(),0);
   await page.locator('#toast').waitFor({state:'hidden'});
   assert.equal(await page.locator('#raid-shoutouts').isChecked(),false);
+  assert.equal(await page.locator('#raid-chat').isChecked(),false);
+  // Poll resolved IPC values, not the Promise returned by command().
+  async function waitState(match){
+    const until=Date.now()+5000;
+    while(Date.now()<until){
+      if(match(await page.evaluate(()=>window.desk.command('state'))))return;
+      await page.waitForTimeout(30);
+    }
+    assert.fail('State not saved: '+match);
+  }
+  const followers=page.locator('#raid-followers'),categories=page.locator('#raid-categories');
+  assert.ok(await followers.isDisabled());
+  await page.locator('#raid-chat').check();
+  await waitState(s=>s.prefs.raidChat&&!s.prefs.raidFollowers);
+  await followers.check();
+  await waitState(s=>s.prefs.raidFollowers);
+  await categories.check();
+  await waitState(s=>!s.prefs.raidChat&&s.prefs.raidCategories&&s.prefs.raidFollowers);
+  assert.equal(await page.locator('#raid-chat').isChecked(),false);
+  await categories.uncheck();
+  await waitState(s=>!s.prefs.raidChat&&!s.prefs.raidCategories&&!s.prefs.raidFollowers);
+  assert.ok(await followers.isDisabled());
+  await categories.check();
+  await waitState(s=>s.prefs.raidCategories);
+  await page.locator('#raid-chat').check();
+  await waitState(s=>s.prefs.raidChat&&!s.prefs.raidCategories);
+  await followers.check();
+  await waitState(s=>s.prefs.raidFollowers);
+  await page.locator('#raid-chat').evaluate(el=>el.scrollIntoView({block:'center'}));
+  await page.screenshot({path:path.join(out,'raid-chat.png')});
+  assert.equal(await page.locator('#raid-shoutouts').isChecked(),false);
   assert.equal(await page.locator('#auto-updates').isChecked(),true);
   await page.locator('#raid-shoutouts').check();
-  await page.waitForFunction(async()=>(await window.desk.command('state')).prefs.raidShoutouts);
+  await waitState(s=>s.prefs.raidShoutouts);
   await page.locator('#auto-updates').uncheck();
-  await page.waitForFunction(async()=>!(await window.desk.command('state')).prefs.autoUpdates);
-  await page.locator('#reset-long').check();await page.waitForFunction(async()=>(await window.desk.command('state')).prefs.resetAfterLongClose);
+  await waitState(s=>!s.prefs.autoUpdates);
+  await page.locator('#reset-long').check();await waitState(s=>s.prefs.resetAfterLongClose);
   await page.screenshot({path:path.join(docs,'settings.png')});
   await page.locator('#check-update').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(docs,'settings-data.png')});
   for(const [language,caption] of [['en-US','Settings'],['uk-UA','Налаштування'],['ru-RU','Настройки']]){
@@ -60,7 +91,7 @@ async function close(){if(!instance)return;const current=instance;instance=null;
   await mock({answer:0});await page.locator('#reset-cooldowns').click();
   assert.ok((await page.evaluate(()=>window.desk.command('state'))).people.find(p=>p.login==='riverstudio').nextAt>0);
   await mock({answer:1});await page.locator('#reset-cooldowns').click();
-  await page.waitForFunction(async()=>(await window.desk.command('state')).people.find(p=>p.login==='riverstudio').nextAt===0);
+  await waitState(s=>s.people.find(p=>p.login==='riverstudio').nextAt===0);
   const exportFile=path.join(profile,'export.json');await mock({answer:1,file:exportFile});await page.evaluate(()=>window.desk.command('export'));
   const bundle=JSON.parse(fs.readFileSync(exportFile,'utf8'));assert.equal(bundle.people.length,9);assert.equal(bundle.attempts.length,1);assert.ok(!JSON.stringify(bundle).includes('Token'));
   await page.evaluate(()=>window.desk.command('remove','aurora_live'));
@@ -86,6 +117,9 @@ async function close(){if(!instance)return;const current=instance;instance=null;
   state=await page.evaluate(()=>window.desk.command('state'));assert.equal(state.direct.user.login,'demo_channel');assert.ok(!JSON.stringify(state).includes('test-not-a-real'));
   assert.equal(state.prefs.enabled,true);assert.equal(state.prefs.resetAfterLongClose,true);assert.equal(state.history.length,2);
   assert.equal(state.prefs.raidShoutouts,true);assert.equal(state.prefs.autoUpdates,false);
+  assert.equal(state.prefs.raidChat,true);
+  assert.equal(state.prefs.raidCategories,false);
+  assert.equal(state.prefs.raidFollowers,true);
   assert.equal(await instance.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isVisible()),false);
   await page.evaluate(()=>window.desk.command('prefs',{startInTray:false}));await close();
   console.log('Public UI passed: mode switch, no moderator, reset confirmation, import/export, narrow layouts, protected login and data across restart, tray. Network disabled.');

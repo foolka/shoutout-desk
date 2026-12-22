@@ -16,6 +16,17 @@ select option:hover,select option:focus{background:#34463e;outline:none}
 select option:checked{background:#314c40;color:#dcf7eb}
 select option::checkmark{color:var(--mint)}
 .spaced{margin-top:22px}.setting-help{font-size:12px;line-height:1.6;color:var(--muted);margin:10px 0 16px}
+.raid-options {
+	display: grid;
+	gap: 6px;
+}
+.raid-options .check-row {
+	min-height: 24px;
+}
+.raid-options .check-row:has(:disabled) {
+	color: var(--muted);
+	cursor: default;
+}
 .obs-recovery h2 .icon-button{margin-left:auto;width:30px;height:30px;flex:none}
 .obs-recovery .connection-row strong,.obs-recovery .connection-row span{overflow-wrap:anywhere}
 .obs-manual summary{cursor:pointer;color:var(--muted);font-size:12px}
