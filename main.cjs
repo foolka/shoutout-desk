@@ -133,7 +133,7 @@ app.whenReady().then(async()=>{
     if(smoke)return null;
     const user=await bridge?.call('profile',{login});return user?.profile||null;
   }});
-  badges.showcaseController=new Showcase({store,badges,account:()=>({id:target().id,login:target().channel}),call:(op,args)=>{if(!bridge)throw Error('Twitch не подключён.');return bridge.call(op,args);}});
+  badges.showcaseController=new Showcase({store,badges,diagnostics,account:()=>({id:target().id,login:target().channel}),call:(op,args)=>{if(!bridge)throw Error('Twitch не подключён.');return bridge.call(op,args);}});
   await badges.start().catch(()=>{});
   obsRecovery=new ObsRecovery({
     overlay:{view:()=>badges.info(),url:()=>badges.info().url,sources:()=>[
